@@ -88,15 +88,15 @@ echo "  Yönetici mini'de şunu çalıştırır: sudo bash web-anahtar.sh ekle <
 echo "== 6/6 tünel denemesi"
 LOGD=$(mktemp "${TMPDIR:-/tmp}/meshterm-kur.XXXXXX")
 ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i "$ANAHTAR" -o StrictHostKeyChecking=yes \
-  -o UserKnownHostsFile="$HEDEF/known_hosts" -o HostKeyAlias=meshterm-kopru -o ConnectTimeout=10 -p "$PORT" \
+  -o UserKnownHostsFile="$HEDEF/known_hosts" -o HostKeyAlias=meshterm-kopru -o ConnectTimeout=10 -o LogLevel=VERBOSE -p "$PORT" \
   -N "$KULLANICI@$SUNUCU" 2>"$LOGD" & P=$!
 sleep 6
-if kill -0 "$P" 2>/dev/null; then   # still connected after 6 s = the key authenticated
+if kill -0 "$P" 2>/dev/null && grep -q "Authenticated to" "$LOGD"; then   # ssh itself logged a successful key login
   kill "$P" 2>/dev/null; wait "$P" 2>/dev/null
   echo "  Anahtar kabul edildi. Başlatıcı açılıyor (Chrome kendiliğinden açılır; pencere açık kaldıkça bağlantı sürer)."
   exec bash "$BAS"
 fi
-wait "$P" 2>/dev/null
+kill "$P" 2>/dev/null; wait "$P" 2>/dev/null
 if grep -q "Permission denied" "$LOGD"; then
   echo "  Anahtar henüz onaylanmadı. Yönetici ekleyince masaüstündeki 'MESHTERM Web' kısayoluna çift tıklayın."
   exit 0

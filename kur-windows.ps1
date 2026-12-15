@@ -86,11 +86,12 @@ Write-Host '  Yönetici mini''de şunu çalıştırır: sudo bash web-anahtar.sh
 
 Write-Host '== 6/6 tünel denemesi'
 $log = Join-Path $env:TEMP 'meshterm-kur-deneme.log'
-$argList = ('-F NUL -o BatchMode=yes -o IdentitiesOnly=yes -i "{0}" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile={1}" -o HostKeyAlias=meshterm-kopru -o ConnectTimeout=10 -p {2} -N {3}@{4}' -f $Anahtar, (Join-Path $Hedef 'known_hosts'), $Port, $Kullanici, $Sunucu)
+$argList = ('-F NUL -o BatchMode=yes -o IdentitiesOnly=yes -i "{0}" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile={1}" -o HostKeyAlias=meshterm-kopru -o ConnectTimeout=10 -o LogLevel=VERBOSE -p {2} -N {3}@{4}' -f $Anahtar, (Join-Path $Hedef 'known_hosts'), $Port, $Kullanici, $Sunucu)
 $p = Start-Process -FilePath $ssh -ArgumentList $argList -NoNewWindow -PassThru -RedirectStandardError $log
 Start-Sleep -Seconds 6
-if (-not $p.HasExited) {   # still connected after 6 s = the key authenticated
-  $p.Kill()
+$girdi = (-not $p.HasExited) -and (Select-String -Path $log -Pattern 'Authenticated to' -Quiet)   # ssh itself logged a successful key login
+if (-not $p.HasExited) { try { $p.Kill() } catch {} }
+if ($girdi) {
   Write-Host '  Anahtar kabul edildi. MESHTERM Web arka planda başlıyor; Chrome kendiliğinden açılır. Bu pencereyi kapatabilirsiniz.'
   Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -WindowStyle Hidden -ArgumentList ('-NoLogo -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f (Join-Path $Hedef 'meshterm-web.ps1'))
   Start-Sleep -Seconds 2; exit 0
