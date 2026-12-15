@@ -1,6 +1,6 @@
 #!/bin/bash
 # MESHTERM web istemcisi: bu Mac (ya da Linux) için tek adımlı kurulum.
-#   bash kur-mac.sh <sunucu-adresi> [--kullanici meshweb] [--port 22]
+#   bash kur-mac.sh <sunucu-adresi> [--kullanici meshweb] [--port 22] [--kimlik <yöneticinin known_hosts dosyası>]
 # 1) Google Chrome ve ssh var mı bakar. 2) Sunucunun parmak izini gösterir; mini'deki değerle aynıysa onaylarsınız.
 # 3) Bu bilgisayarın anahtarını BURADA üretir (gizli anahtar bu bilgisayardan çıkmaz). 4) Açık anahtar satırını yöneticiye vermek
 # için gösterir. 5) Başlatıcıyı ~/MeshtermWeb altına ve masaüstüne kısayol olarak koyar. 6) Tüneli dener, Chrome'u açar.
@@ -9,12 +9,13 @@ set -u
 DIR=$(cd "$(dirname "$0")" && pwd)
 HEDEF="$HOME/MeshtermWeb"
 ANAHTAR="$HOME/.ssh/meshterm_web_ed25519"
-KULLANICI=meshweb; PORT=22; SUNUCU=""
+KULLANICI=meshweb; PORT=22; SUNUCU=""; KIMLIK=""
 dur() { echo; echo "HATA: $*"; exit 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --kullanici) KULLANICI=${2:-}; shift 2 ;;
     --port) PORT=${2:-}; shift 2 ;;
+    --kimlik) KIMLIK=${2:-}; shift 2 ;;
     -*) dur "bilinmeyen seçenek: $1" ;;
     *) SUNUCU=$1; shift ;;
   esac
@@ -35,8 +36,15 @@ command -v ssh >/dev/null && command -v ssh-keygen >/dev/null && command -v ssh-
 echo "  tamam"
 
 echo "== 2/6 sunucunun kimliği"
-SATIR=$(ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$SUNUCU" 2>/dev/null | awk '$2=="ssh-ed25519"{print $2" "$3; exit}')
-[ -n "$SATIR" ] || dur "sunucuya ulaşılamadı ($SUNUCU:$PORT). Adresi, internet ve Tailscale bağlantınızı kontrol edin."
+if [ -n "$KIMLIK" ]; then   # the owner's line, no network read
+  [ -r "$KIMLIK" ] || dur "sunucu kimliği dosyası okunamadı: $KIMLIK"
+  SATIR=$(awk '{for(i=1;i<NF;i++) if($i=="ssh-ed25519"){print $i" "$(i+1); exit}}' "$KIMLIK")
+  [ -n "$SATIR" ] || dur "sunucu kimliği dosyasında ssh-ed25519 satırı yok"
+  echo "  sunucu kimliği yöneticinin dosyasından alındı"
+else
+  SATIR=$(ssh-keyscan -T 10 -t ed25519 -p "$PORT" "$SUNUCU" 2>/dev/null | awk '$2=="ssh-ed25519"{print $2" "$3; exit}')
+fi
+[ -n "$SATIR" ] || dur "sunucuya ulaşılamadı ($SUNUCU:$PORT). Adresi, ağ ve Tailscale bağlantınızı kontrol edin; ya da yöneticinizden sunucu kimliği dosyasını isteyip --kimlik ile verin."
 TMPKH=$(mktemp "${TMPDIR:-/tmp}/meshterm-kh.XXXXXX"); echo "meshterm-kopru $SATIR" > "$TMPKH"
 PI=$(ssh-keygen -lf "$TMPKH" | awk '{print $2}')
 echo
@@ -78,12 +86,22 @@ echo "  Anahtar parmak izi: $(ssh-keygen -lf "${ANAHTAR}.pub" | awk '{print $2}'
 echo "  Yönetici mini'de şunu çalıştırır: sudo bash web-anahtar.sh ekle <pc-adı> <bu satırın dosyası>"
 
 echo "== 6/6 tünel denemesi"
-OUT=$(ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i "$ANAHTAR" -o StrictHostKeyChecking=yes \
+LOGD=$(mktemp "${TMPDIR:-/tmp}/meshterm-kur.XXXXXX")
+ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -i "$ANAHTAR" -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile="$HEDEF/known_hosts" -o HostKeyAlias=meshterm-kopru -o ConnectTimeout=10 -p "$PORT" \
-  -N "$KULLANICI@$SUNUCU" 2>&1 & P=$!; sleep 5; kill $P 2>/dev/null; wait $P 2>/dev/null)
-if echo "$OUT" | grep -q "Permission denied"; then
+  -N "$KULLANICI@$SUNUCU" 2>"$LOGD" & P=$!
+sleep 6
+if kill -0 "$P" 2>/dev/null; then   # still connected after 6 s = the key authenticated
+  kill "$P" 2>/dev/null; wait "$P" 2>/dev/null
+  echo "  Anahtar kabul edildi. Başlatıcı açılıyor (Chrome kendiliğinden açılır; pencere açık kaldıkça bağlantı sürer)."
+  exec bash "$BAS"
+fi
+wait "$P" 2>/dev/null
+if grep -q "Permission denied" "$LOGD"; then
   echo "  Anahtar henüz onaylanmadı. Yönetici ekleyince masaüstündeki 'MESHTERM Web' kısayoluna çift tıklayın."
   exit 0
+elif grep -qE "Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED" "$LOGD"; then
+  dur "sunucunun kimliği onayladığınız parmak iziyle aynı değil. Bağlanılmadı; yöneticinize haber verin."
+else
+  dur "tünel denenemedi: $(tail -n 1 "$LOGD"). Kurulum yazıldı; bağlantı düzelince masaüstündeki kısayolu deneyin."
 fi
-echo "  Anahtar kabul edildi. Başlatıcı açılıyor (Chrome kendiliğinden açılır; pencere açık kaldıkça bağlantı sürer)."
-exec bash "$BAS"
