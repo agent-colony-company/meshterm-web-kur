@@ -1,7 +1,7 @@
 {
-  "name": "meshterm-web-kur",
+  "name": "meshterm-web-install",
   "version": "0.1.0",
   "private": true,
-  "description": "MESHTERM web istemcisi: bilgisayar tarafı kurulum betikleri, başlatıcılar ve Claude Code becerisi. Paket değildir; npm ile kurulmaz.",
+  "description": "MESHTERM web client: computer-side installation scripts, launchers and a Claude Code skill. Not a package; not installed via npm.",
   "license": "UNLICENSED"
 }
